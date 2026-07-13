@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  {% set fast = request.query_params.get('fast')|int(0) %}
+  {% if fast > 0 %}
+  {# just after Run now: a few quick refreshes to show pickup, then settle #}
+  <meta http-equiv="refresh" content="3; url=/dashboard?fast={{ fast - 1 }}" />
+  {% elif run_active or metrics.in_flight or metrics.queued %}
+  <meta http-equiv="refresh" content="30; url=/dashboard" />
+  {% endif %}
+  <title>Devin Autofix — Control Tower</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet" />
+</head>
+<body class="bg-body-tertiary">
+  <div class="container py-4">
+    <div class="d-flex justify-content-between align-items-center mb-3">
+      <div>
+        <h3 class="mb-0">Devin Autofix — Control Tower</h3>
+        <small class="text-muted">
+          repo <code>{{ config.github_repo }}</code> ·
+          devin <span class="badge bg-dark">{{ config.devin_mode }}</span> ·
+          github <span class="badge bg-dark">{{ config.github_mode }}</span> ·
+          poll {{ config.poll_interval }}s · auto-refresh 5s
+        </small>
+      </div>
+      <div class="d-flex align-items-center gap-3">
+        <form action="/run" method="post" class="m-0">
+          <button type="submit" class="btn btn-success">▶ Run now</button>
+        </form>
+        <ul class="nav nav-pills mb-0">
+          <li class="nav-item"><a class="nav-link active" href="/dashboard">Dashboard</a></li>
+          <li class="nav-item"><a class="nav-link" href="/rules">Rules</a></li>
+        </ul>
+      </div>
+    </div>
+
+    <!-- KPI header -->
+    <div class="row g-3 mb-4">
+      {% macro kpi(label, value, cls="") -%}
+      <div class="col">
+        <div class="card shadow-sm h-100">
+          <div class="card-body text-center">
+            <div class="text-muted small text-uppercase">{{ label }}</div>
+            <div class="fs-3 fw-semibold {{ cls }}">{{ value }}</div>
+          </div>
+        </div>
+      </div>
+      {%- endmacro %}
+
+      {{ kpi("Total issues", metrics.total) }}
+      {{ kpi("In flight", metrics.in_flight, "text-info") }}
+      {{ kpi("Succeeded", metrics.succeeded, "text-success") }}
+      {{ kpi("Failed", metrics.failed, "text-danger") }}
+      {{ kpi("Needs input", metrics.needs_input, "text-warning") }}
+      {{ kpi("Success rate", (metrics.success_rate ~ "%") if metrics.success_rate is not none else "—") }}
+      {{ kpi("Avg time to PR", (metrics.avg_time_to_pr_s ~ "s") if metrics.avg_time_to_pr_s is not none else "—") }}
+      {{ kpi("Eng. time saved", metrics.time_saved_display, "text-success") }}
+    </div>
+
+    <!-- Live table -->
+    <div class="card shadow-sm">
+      <div class="card-header fw-semibold">Remediation queue</div>
+      <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0">
+          <thead class="table-light">
+            <tr>
+              <th>Issue</th><th>Category</th><th>Status</th>
+              <th>Session</th><th>Pull request</th><th>Duration</th><th>Time saved</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for r in rows %}
+            <tr>
+              <td>
+                <a href="/issues/{{ r.issue_number }}">#{{ r.issue_number }}</a>
+                {% if r.github_url %}<a href="{{ r.github_url }}" target="_blank" class="small text-muted">↗</a>{% endif %}
+                <div class="small text-muted">{{ r.title }}</div>
+              </td>
+              <td><span class="badge bg-secondary-subtle text-secondary-emphasis">{{ r.category }}</span></td>
+              <td><span class="badge bg-{{ r.badge }}">{{ r.status }}</span></td>
+              <td>
+                {% if r.session_url %}<a href="{{ r.session_url }}" target="_blank">session</a>{% else %}—{% endif %}
+              </td>
+              <td>
+                {% if r.pr_url %}<a href="{{ r.pr_url }}" target="_blank">PR ↗</a>
+                {% elif r.error %}<span class="text-danger small">{{ r.error }}</span>
+                {% else %}—{% endif %}
+              </td>
+              <td class="small">{{ r.duration }}</td>
+              <td class="small fw-semibold text-success">{{ r.time_saved }}</td>
+            </tr>
+            {% else %}
+            <tr><td colspan="7" class="text-center text-muted py-4">
+              No issues discovered yet — the poller will pick up labeled issues within {{ config.poll_interval }}s.
+            </td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</body>
+</html>
